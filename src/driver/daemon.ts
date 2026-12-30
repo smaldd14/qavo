@@ -300,8 +300,9 @@ export async function serveDriver(paths: DriverPaths, options: DriverOptions) {
     last = await settledSnapshot(page);
     // Redacted before the lines are cut, so that a cut cannot leave a part of a secret.
     const changes = textChanges(observer.redact(before.text), observer.redact(last.text));
-    // An overlay that covers or uncovers controls changes the element count, not the fingerprint.
-    const pageChanged = last.fingerprint !== before.fingerprint || last.elements.length !== before.elements.length || changes !== undefined;
+    // An overlay that covers or uncovers controls changes the element count, not the fingerprint. Text that repeats
+    // another line, for example a tooltip, is not in `changes`.
+    const pageChanged = last.fingerprint !== before.fingerprint || last.elements.length !== before.elements.length || last.text !== before.text;
     return {
       ...detail, ...summary(last), pageChanged, ...(changes && { changes }),
       ...(await observer.activity(cursor)),

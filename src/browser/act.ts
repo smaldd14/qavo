@@ -64,6 +64,8 @@ export async function act(page: Page, action: Action, guard: { fingerprint: stri
   }
   // A click can start a navigation, which destroys the page context. The next snapshot waits for the new page.
   await callPage(page, `settle(${action.index}, ${action.operation === "TYPE_TEXT"})`).catch(() => undefined);
+  // A real mouse sends many moves. A Radix tooltip closes only on a move that comes after the mouse left its trigger.
+  if (action.operation === "HOVER" || action.operation === "CLICK") await page.mouse.move(prepared.x, prepared.y);
 }
 
 type TargetAction = Extract<Action, { index: number }>;

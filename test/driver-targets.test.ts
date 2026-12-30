@@ -142,6 +142,16 @@ describe("qavo browser hover", { timeout: 60_000 }, () => {
     await run(["hover", await at("New avatar")]);
     expect(byName(await state(), "New avatar")[0]!.operations).toEqual(["UPLOAD"]);
   });
+
+  test("a tooltip that repeats a page line counts as a change, and closes when the mouse goes to another element", async () => {
+    for (const command of ["hover", "click"]) {
+      await run(["open", "/tooltip.html"]);
+      expect(await run(["hover", await at("Runs")])).toMatchObject({ ok: true, pageChanged: true });
+      expect((await state()).text).toBe("Runs\nExport\nRuns");
+      expect(await run([command, await at("Export")])).toMatchObject({ ok: true, pageChanged: true });
+      expect((await state()).text).toBe("Runs\nExport");
+    }
+  });
 });
 
 describe("qavo browser hints", { timeout: 60_000 }, () => {

@@ -150,7 +150,7 @@ An action waits until the page settles and returns a short summary, not the full
 - `target.after` is the target's state after the action: `checked`, `selected`, `expanded`, `pressed`, and `value` (not after `type`). For example, a switch that the click turned off has `"after": { "checked": false }`. It is `null` when the target is no longer on the page, or when the action loaded a new document. Read it: a toggle often changes no page text.
 - `pageChanged` is `true` when the fingerprint, the number of elements, or the text changed.
 - `covered` is present when a layer covers controls, as in a snapshot.
-- `changes` lists up to 8 text lines that the action removed and added. It is absent when no text changed. This is the fastest way to see what an action did.
+- `changes` lists up to 8 text lines that the action removed and added. It is absent when no text changed, or when the new text only repeats a line that is already on the page. This is the fastest way to see what an action did.
 - `elements` is a count. To see new elements, run `snapshot`.
 - `fingerprint` becomes the fingerprint for the next action. You can do several actions in a row without a snapshot, as long as you act on elements that you already know.
 - `network` counts the app requests that the action caused (document, fetch, XHR, WebSocket, EventSource) and lists up to 5 that failed. A request failed when it has a `failure` other than `net::ERR_ABORTED`, or a status of 400 or more. `aborted` counts requests that the browser or the app canceled, for example a query that React cancels on navigation. Those are not failures.
