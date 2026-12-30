@@ -5,9 +5,11 @@ import type { AddressInfo } from "node:net";
 
 const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
 
-/** Serves test/fixtures over HTTP on 127.0.0.1. Returns the base URL and a close function. */
+/** Serves test/fixtures over HTTP on 127.0.0.1. Returns the base URL, the Host header of each request, and a close function. */
 export async function serveFixtures(port = 0) {
+  const hosts: string[] = [];
   const server = createServer(async (request, response) => {
+    hosts.push(request.headers.host ?? "");
     let path = new URL(request.url ?? "/", "http://localhost").pathname;
     // /api/echo returns the JSON body that it got. /api/fail returns 500, like a broken backend.
     if (path === "/api/echo" || path === "/api/fail") {
@@ -20,6 +22,12 @@ export async function serveFixtures(port = 0) {
     if (path.startsWith("/slow/")) {
       path = path.slice("/slow".length);
       await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    // /hang never answers.
+    if (path === "/hang") return;
+    // /attachment/<name> is a file download.
+    if (path.startsWith("/attachment/")) {
+      return response.writeHead(200, { "content-type": "text/csv", "content-disposition": `attachment; filename="${path.slice("/attachment/".length)}"` }).end("id,total\n1,20\n");
     }
     // /asset/<n>.svg is a tiny image, for pages that load hundreds of static files.
     if (path.startsWith("/asset/")) {
@@ -36,6 +44,10 @@ export async function serveFixtures(port = 0) {
   const { port: actualPort } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${actualPort}`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    hosts,
+    close: () => new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }),
   };
 }

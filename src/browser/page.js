@@ -33,6 +33,7 @@
   const roleOf = (e) => {
     const explicit = e.getAttribute("role");
     if (ROLES.includes(explicit)) return explicit;
+    if (hiddenFileOf(e)) return "button";
     const tag = e.tagName;
     if (tag === "BUTTON" || tag === "SUMMARY") return "button";
     if (tag === "A") return "link";
@@ -41,7 +42,7 @@
     if (tag === "INPUT") {
       const type = e.getAttribute("type")?.toLowerCase() ?? "";
       if (type === "checkbox" || type === "radio") return type;
-      if (["button", "submit", "reset", "image"].includes(type)) return "button";
+      if (["button", "submit", "reset", "image", "file"].includes(type)) return "button";
       if (type === "search") return "searchbox";
       if (type === "number") return "spinbutton";
       if (e.list) return "combobox";
@@ -57,12 +58,21 @@
     return e.isContentEditable;
   };
 
-  const isVisible = (e) =>
+  const isRendered = (e, checkOpacity) =>
     !e.closest('[aria-hidden="true"],[inert]') &&
-    e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+    e.checkVisibility({ checkOpacity, checkVisibilityCSS: true }) &&
     e.getClientRects().length > 0;
 
-  const isDisabled = (e) => e.matches(":disabled") || !!e.closest('[aria-disabled="true"]');
+  const isVisible = (e) => isRendered(e, true);
+
+  // Only opacity 0 hides the control, and it gets the mouse: for example a button that fades in on hover.
+  // A file input is left out, because hover does not show one.
+  const showsOnHover = (e) => e.type !== "file" && !isVisible(e) && isRendered(e, false) && getComputedStyle(e).pointerEvents !== "none";
+
+  // The file input behind a label, when the input itself is hidden, for example a styled "Upload" button.
+  const hiddenFileOf = (e) => (e.tagName === "LABEL" && e.control?.type === "file" && !isVisible(e.control) ? e.control : null);
+
+  const isDisabled = (e) => e.matches(":disabled") || !!e.closest('[aria-disabled="true"]') || !!hiddenFileOf(e)?.matches(":disabled");
 
   const topModal = () =>
     [...document.querySelectorAll('dialog:modal,[aria-modal="true"]')].filter(isVisible).at(-1) ?? null;
@@ -108,6 +118,8 @@
       "";
     return name.replace(/\s+/g, " ").trim();
   };
+
+  const shownName = (e, role) => nameOf(e) || iconName(e) || (e.type === "file" ? "Choose file" : role);
 
   const contextOf = (e) => {
     const scope = e.closest('tr,[role="row"],li,article,fieldset,[role="dialog"],dialog');
@@ -162,25 +174,31 @@
 
   // Returns every listed control. `covered` controls stay in the fingerprint, so that an overlay
   // that appears after a decision is refused as covered, not as a changed page.
-  const readElements = () => {
+  // Controls that accept only HOVER or UPLOAD have their own limit, so that they never push out the others.
+  const readElements = (limit) => {
     const modal = topModal();
     const elements = [];
+    const counts = { main: 0, extra: 0 };
     let omitted = 0;
-    for (const e of document.querySelectorAll(SELECTOR)) {
-      if (e.type === "hidden" || e.type === "file") continue;
+    for (const e of document.querySelectorAll(`${SELECTOR},label`)) {
+      if (e.type === "hidden") continue;
       if (modal && !modal.contains(e)) continue;
-      if (!isVisible(e) || isDisabled(e)) continue;
+      const hover = showsOnHover(e);
+      if ((!hover && !isVisible(e)) || isDisabled(e)) continue;
       const role = roleOf(e);
       if (!role) continue;
       const { width, height } = center(e);
       if (width <= 0 || height <= 0) continue;
       if (role === "gridcell" && e.querySelector('button,[role="button"],a[href]')) continue;
-      if (elements.length >= ELEMENT_LIMIT) {
+      const covered = coverOf(e);
+      if (hover && covered) continue;
+      const file = e.type === "file" ? e : hiddenFileOf(e);
+      if (counts[hover || file ? "extra" : "main"]++ >= limit) {
         omitted++;
         continue;
       }
-      const element = { index: indexOf(e), role, name: nameOf(e) || iconName(e) || role };
-      const value = valueOf(e, role);
+      const element = { index: indexOf(e), role, name: shownName(e, role) };
+      const value = file ? [...file.files].map((f) => f.name).join(", ") : valueOf(e, role);
       if (value !== undefined) element.value = value.slice(0, 200);
       if (e.type === "password") element.sensitive = true;
       if (e.type === "checkbox" || e.type === "radio") element.checked = e.checked;
@@ -192,7 +210,11 @@
       if (haspopup && haspopup !== "false") element.haspopup = haspopup === "true" ? "menu" : haspopup;
       const context = contextOf(e);
       if (context && context !== element.name) element.context = context;
-      if (e.tagName === "SELECT") {
+      if (hover) {
+        element.operations = ["HOVER"];
+      } else if (file) {
+        element.operations = ["UPLOAD"];
+      } else if (e.tagName === "SELECT") {
         element.operations = ["SELECT"];
         element.options = [...e.options]
           .filter((o) => !o.disabled && !o.closest("optgroup[disabled]"))
@@ -202,10 +224,38 @@
       } else {
         element.operations = ["CLICK"];
       }
-      elements.push({ element, node: e, covered: coverOf(e) });
+      elements.push({ element, node: e, covered });
     }
     return { elements, omitted };
   };
+
+  // What tells apart controls with the same name, or ties one to the source code. Added after the
+  // fingerprint, so that a changed hint does not make an action stale.
+  const addHints = (elements) => {
+    const groups = new Map();
+    for (const { element } of elements) {
+      const key = JSON.stringify([element.role, element.name, element.context]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(element);
+    }
+    for (const group of groups.values()) {
+      if (group.length > 1) group.forEach((element, i) => Object.assign(element, { nth: i + 1, of: group.length }));
+    }
+    for (const { element, node } of elements) {
+      const testId = node.getAttribute("data-testid");
+      if (testId) element.testId = testId;
+      if (node.id) element.id = node.id;
+      if (node.tagName === "A" && node.href) element.href = node.href;
+      if (node.tagName === "INPUT" && node.type !== "text") element.inputType = node.type;
+    }
+  };
+
+  const isShownText = (node) => {
+    const parent = node.parentElement;
+    return !!parent && !parent.closest("script,style,noscript,template") && isVisible(parent);
+  };
+
+  const normalise = (text) => text.replace(/\s+/g, " ").trim();
 
   const readText = () => {
     const parts = [];
@@ -213,13 +263,45 @@
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode()) && length < TEXT_LIMIT) {
-      const value = node.textContent.replace(/\s+/g, " ").trim();
-      const parent = node.parentElement;
-      if (!value || !parent || parent.closest("script,style,noscript,template") || !isVisible(parent)) continue;
+      const value = normalise(node.textContent);
+      if (!value || !isShownText(node)) continue;
       parts.push(value);
       length += value.length + 1;
     }
     return parts.join("\n").slice(0, TEXT_LIMIT);
+  };
+
+  const blockOf = (e) => {
+    while (e.parentElement && ["inline", "contents"].includes(getComputedStyle(e).display)) e = e.parentElement;
+    return e;
+  };
+
+  // All the visible text, with no limit. Unlike readText, it joins text that inline elements split, as a user reads it.
+  const fullText = () => {
+    let text = "";
+    let block;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeName === "BR") text += " ";
+      if (node.nodeType !== Node.TEXT_NODE || !isShownText(node)) continue;
+      const next = blockOf(node.parentElement);
+      if (next !== block) text += " ";
+      text += node.textContent;
+      block = next;
+    }
+    return normalise(text);
+  };
+
+  // Answers one `wait` condition.
+  const check = ({ kind, value, role }) => {
+    if (role && !ROLES.includes(role)) return "unknown_role";
+    if (!document.body || document.readyState === "loading") return false;
+    if (kind === "text" || kind === "no-text") return fullText().includes(normalise(value)) === (kind === "text");
+    const found = readElements(Infinity).elements.filter(
+      ({ element }) => element.role === role && element.name === value && !element.operations.includes("HOVER"),
+    );
+    return kind === "element" ? found.some(({ covered }) => !covered) : found.length === 0;
   };
 
   // FNV-1a, enough to compare two page states cheaply.
@@ -241,8 +323,10 @@
     hash(JSON.stringify([location.href, formValues(), elements.map(({ element }) => element)]));
 
   const snapshot = () => {
-    const { elements, omitted } = readElements();
+    const { elements, omitted } = readElements(ELEMENT_LIMIT);
     const covered = coverSummary(elements);
+    const fingerprint = fingerprintOf(elements);
+    addHints(elements);
     return {
       url: location.href,
       title: document.title,
@@ -251,7 +335,7 @@
       omitted,
       ...(covered && { covered }),
       scroll: { y: Math.round(scrollY), max: Math.max(0, document.documentElement.scrollHeight - innerHeight) },
-      fingerprint: fingerprintOf(elements),
+      fingerprint,
     };
   };
 
@@ -261,7 +345,7 @@
   const prepare = (index, operation, optionValue) => {
     const e = nodes.get(index);
     if (!e?.isConnected) return { refused: "missing" };
-    if (!isVisible(e)) return { refused: "hidden" };
+    if (!isVisible(e) && !(operation === "HOVER" && showsOnHover(e))) return { refused: "hidden" };
     if (isDisabled(e)) return { refused: "disabled" };
     if (operation === "TYPE_TEXT" && !isEditable(e, roleOf(e))) return { refused: "not_editable" };
     if (operation === "SELECT") {
@@ -318,13 +402,14 @@
     const e = nodes.get(index);
     if (!e?.isConnected) return null;
     const role = roleOf(e) ?? e.tagName.toLowerCase();
-    return { index, role, name: nameOf(e) || iconName(e) || role, ...(e.type === "password" && { sensitive: true }) };
+    return { index, role, name: shownName(e, role), ...(e.type === "password" && { sensitive: true }) };
   };
 
   window.__qavo = {
     snapshot,
     describe,
-    fingerprint: () => fingerprintOf(readElements().elements),
+    fingerprint: () => fingerprintOf(readElements(ELEMENT_LIMIT).elements),
+    check,
     prepare,
     setValue,
     settle,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { snapshot, type Element } from "../src/browser/snapshot.ts";
+import { settledSnapshot, snapshot, trackRequests, type Element } from "../src/browser/snapshot.ts";
 import { useFixtureBrowser } from "./browser.ts";
 
 const fixtures = useFixtureBrowser();
@@ -91,7 +91,8 @@ describe("snapshot", () => {
   test("hidden, disabled, and covered controls are not listed", async () => {
     const page = await fixtures.open("hidden.html");
     const { elements } = await snapshot(page);
-    expect(elements.map((e) => e.name)).toEqual(["Visible button", "Below the fold"]);
+    // A button that only opacity hides is listed, but for HOVER only.
+    expect(elements.map((e) => [e.name, ...e.operations])).toEqual([["Visible button", "CLICK"], ["Transparent button", "HOVER"], ["Below the fold", "CLICK"]]);
   });
 
   test("indexes are stable for the same node across snapshots", async () => {
@@ -100,6 +101,18 @@ describe("snapshot", () => {
     const second = await snapshot(page);
     expect(second.elements.map((e) => e.index)).toEqual(first.elements.map((e) => e.index));
     expect(second.fingerprint).toBe(first.fingerprint);
+  });
+
+  test("spa: hints are added after the data, and no control is HOVER or UPLOAD", async () => {
+    const page = await fixtures.open("spa.html");
+    trackRequests(page);
+    await page.reload();
+    const { elements } = await settledSnapshot(page);
+    expect(elements.map((e) => [e.name, e.id, e.operations, e.nth])).toEqual([
+      ["DS", undefined, ["CLICK"], undefined],
+      ["Owed at takeover", "amount", ["TYPE_TEXT"], undefined],
+      ["Save and next", "save", ["CLICK"], undefined],
+    ]);
   });
 
   test("the fingerprint changes when a form value changes", async () => {

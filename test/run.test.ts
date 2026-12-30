@@ -87,6 +87,15 @@ async function run(page: Page, scenario: Scenario, jev: Jev, textModel?: TextMod
 }
 
 describe("runScenario", () => {
+  test("no Jev request, also the expect check, names a HOVER or UPLOAD element", async () => {
+    const page = await fixtures.open("hover.html");
+    const { jev, requests } = scriptedJev([{ operation: "DONE" }, { expect: 0.99 }]);
+    const scenario = Scenario.parse({ name: "hover", url: `${fixtures.baseUrl()}/hover.html`, steps: [{ intent: "Look", expect: "Nothing yet" }] });
+    expect((await run(page, scenario, jev)).report.status).toBe("pass");
+    expect(requests).toHaveLength(2);
+    for (const request of requests) expect((request.state as { elements: unknown[] }).elements).toEqual([]);
+  });
+
   test("passes a 3-step scenario, with values from data and from the text model", async () => {
     const page = await fixtures.open("form.html");
     const { jev, remaining } = scriptedJev([

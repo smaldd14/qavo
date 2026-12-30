@@ -40,6 +40,11 @@ export const DriverOptions = z.object({
   storageState: z.string().optional(),
   allowHosts: z.array(z.string()).min(1),
   idleMinutes: z.number().positive(),
+  viewport: z.object({ width: z.number().int().min(200).max(4000), height: z.number().int().min(200).max(4000) }),
+  permissions: z.array(z.enum(["geolocation", "clipboard-read", "clipboard-write"])),
+  geolocation: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).optional(),
+  /** The only folder that `upload` reads files from. */
+  uploadDir: z.string().optional(),
 });
 export type DriverOptions = z.infer<typeof DriverOptions>;
 
@@ -52,14 +57,25 @@ const Since = {
   limit: z.number().int().positive().default(50),
 };
 
+export const MAX_TIMEOUT_MS = 60_000;
+const Timeout = z.number().int().min(1).max(MAX_TIMEOUT_MS);
+
 /** One command sent to the driver over its socket. */
 export const Request = z.discriminatedUnion("command", [
   z.object({ command: z.literal("status") }),
   z.object({ command: z.literal("stop") }),
   z.object({ command: z.literal("open"), url: z.string().min(1) }),
   z.object({ command: z.literal("snapshot") }),
-  z.object({ command: z.literal("wait-settle") }),
-  z.object({ command: z.literal("click"), ...Target }),
+  z.object({ command: z.literal("wait-settle"), timeout: Timeout.optional() }),
+  z.object({
+    command: z.literal("wait"),
+    until: z.discriminatedUnion("kind", [
+      z.object({ kind: z.enum(["text", "no-text"]), value: z.string().min(1) }),
+      z.object({ kind: z.enum(["element", "gone"]), role: z.string().min(1), value: z.string() }),
+    ]),
+    timeout: Timeout.default(10_000),
+  }),
+  z.object({ command: z.literal("click"), ...Target, acceptDialogs: z.boolean().default(false) }),
   z.object({
     command: z.literal("type"),
     ...Target,
@@ -68,7 +84,9 @@ export const Request = z.discriminatedUnion("command", [
     env: z.string().optional(),
   }),
   z.object({ command: z.literal("select"), ...Target, value: z.string() }),
-  z.object({ command: z.literal("press"), key: z.string().min(1) }),
+  z.object({ command: z.literal("hover"), ...Target }),
+  z.object({ command: z.literal("upload"), ...Target, paths: z.array(z.string().min(1)).min(1) }),
+  z.object({ command: z.literal("press"), key: z.string().min(1), acceptDialogs: z.boolean().default(false) }),
   z.object({ command: z.literal("scroll"), direction: z.enum(["up", "down"]) }),
   z.object({ command: z.literal("screenshot"), path: z.string().optional(), fullPage: z.boolean().default(false) }),
   z.object({

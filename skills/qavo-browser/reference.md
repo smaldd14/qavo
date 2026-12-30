@@ -34,15 +34,18 @@ Each command prints exactly one JSON object on stdout.
 | `stop` | Closes the browser and removes the driver files. It also cleans up a driver that crashed. |
 | `status` | Shows the driver's URL, title, `allowHosts`, and process. |
 | `doctor` | Checks Node, Chromium, and the driver. Each failed check has a `fix`. It works with no driver. |
-| `open <url>` | Goes to a URL or a path, then waits until the page settles. A path resolves against the current page. |
+| `open <url>` | Goes to a URL or a path, then waits until the page settles. A path resolves against the current page. A URL that is a file download leaves the page as it is, and the result has `downloads`. |
 | `snapshot` | Waits until the page settles, then returns the full page state. |
 | `click <index>` | Clicks an element. |
 | `type <index> <text>` | Replaces the text in an editable element. `type <index> ""` clears it. |
 | `type <index> --env NAME` | Types the value of environment variable `NAME`. A password field accepts only this form. |
 | `select <index> <value>` | Chooses an option in a native `<select>` by option `value`. |
+| `hover <index>` | Moves the mouse over an element. See [Hover](#hover). |
+| `upload <index> <path>...` | Chooses files for the file chooser that a click on the element opens. See [Upload](#upload). |
 | `press <key>` | Presses a key on the focused element, for example `Enter`, `Escape`, `Tab`, `ControlOrMeta+KeyK`. |
 | `scroll <up\|down>` | Scrolls by most of one screen. |
-| `wait-settle` | Waits until the page settles. Returns a short summary. |
+| `wait-settle` | Waits until the page settles. Returns a short summary with `settled` and `waitedMs`. `--timeout <ms>` changes the 5 s limit (1 to 60000). |
+| `wait <condition>` | Waits until a text or an element appears or goes away. See [Wait](#wait). |
 | `screenshot [path]` | Saves a PNG. `--full-page` captures the full page. Without `path`, saves in the driver's `screenshots/` directory. |
 | `network [id]` | Lists the page's requests with status and time, or shows one request with its bodies. See [Network](#network). |
 | `console` | Lists console messages and uncaught page errors. See [Console](#console). |
@@ -57,17 +60,24 @@ Each command prints exactly one JSON object on stdout.
 | `--storage-state <file>` | Loads a login session that `qavo login` saved. |
 | `--config <file>` | Uses this `qavo.config.ts`. Without it, `start` looks for `qavo.config.ts` in the current directory and its parents. |
 | `--idle-minutes <n>` | Stops the driver after `n` minutes with no command. The default is 30. |
+| `--viewport <w>x<h>` | The page size, each from 200 to 4000. The default is `1280x800`. `status` shows it. |
+| `--upload-dir <dir>` | The only folder that `upload` reads files from. Put only test files in it. |
+| `--permission <name>` | Grants `geolocation`, `clipboard-read`, or `clipboard-write`. Repeat it for more. |
+| `--geolocation=<lat>,<lon>` | Sets the position (latitude -90 to 90, longitude -180 to 180), and grants `geolocation`. Use the `=` form, so that a minus sign works. |
 
 `start` gets `url`, `allowHosts`, and `storageState` from the config when you do not give them. With a config `url`, `start /settings` opens a path in that app. Without a config `allowHosts`, the only allowed host is the host of `url`.
 
+Permissions are granted only to the origin of the start URL. Without a grant, the app's location and clipboard calls fail as denied: use this to test what the app does when a user says no. `--permission geolocation` needs `--geolocation`, because Chromium only times out without a position. A browser gives these APIs only to `https` pages and to `localhost` addresses. With `--headed`, the clipboard can be the real system clipboard, so a copy can replace what you have there.
+
 ### Action options
 
-`click`, `type`, and `select` take these options:
+`click`, `type`, `select`, `hover`, and `upload` take these options:
 
 | Option | Effect |
 | --- | --- |
 | `--dry-run` | Runs the guards and names the target. Sends no input to the page. |
 | `--fp <fingerprint>` | Checks against this fingerprint instead of the fingerprint from the last snapshot or action. |
+| `--accept-dialogs` | `click` and `press` only. Accepts the dialogs that open during this action, as if the user pressed OK. |
 
 ## The snapshot
 
@@ -92,24 +102,30 @@ Each command prints exactly one JSON object on stdout.
 | --- | --- |
 | `text` | The visible text of the page, one line for each text node, to 6000 characters. |
 | `elements` | The controls that you can act on: visible, enabled, and not covered. At most 250. |
-| `elements[].index` | The number to pass to `click`, `type`, or `select`. |
+| `elements[].index` | The number to pass to `click`, `hover`, `type`, `select`, or `upload`. |
 | `elements[].role`, `name` | The accessible role and name, for example `button` "Save". |
 | `elements[].value` | The current value of a field. A password field never has a `value`. |
 | `elements[].sensitive` | `true` for a password field. Type into it only with `--env`. |
 | `elements[].checked`, `selected`, `expanded`, `pressed`, `haspopup` | The control's state. Read `checked` before you click a switch or a checkbox. |
 | `elements[].context` | Text from the nearest row, list item, card, fieldset, or dialog. Use it to tell apart two buttons with the same name, for example two "Edit" buttons in a table. |
-| `elements[].operations` | The commands that the element accepts: `CLICK`, `TYPE_TEXT`, or `SELECT`. |
+| `elements[].operations` | What the element is for: `CLICK`, `TYPE_TEXT`, `SELECT`, `UPLOAD`, or `HOVER`. `hover` works on each listed element, and `upload` also works on a `CLICK` element. |
 | `elements[].options` | For `SELECT`: each option's `value` and `label`. Pass the `value`. |
-| `omitted` | The number of controls after the first 250. If it is not 0, the page has more controls than the snapshot shows. |
+| `elements[].nth`, `of` | Only when two or more elements have the same `role`, `name`, and `context`: the position (from 1, in page order) and the count. Covered elements count, so a toast does not shift `nth`. |
+| `elements[].testId`, `id`, `href`, `inputType` | The `data-testid`, the `id`, the full URL of a link (cut at 200 characters), and the type of an `<input>` that is not `text`. Use them to find the element in the source code. |
+| `omitted` | The number of controls after the first 250. If it is not 0, the page has more controls than the snapshot shows. `HOVER` and `UPLOAD` elements have their own limit of 250. |
 | `covered` | Only when another layer covers controls: `count` of covered controls, and `by`, the layer that covers most of them, with its `tag`, `role`, and `text`. For example, a dev server error overlay: `{ "count": 21, "by": { "tag": "vite-error-overlay", "text": "Network connection lost. ..." } }`. The text includes an open shadow root. |
 | `scroll` | The scroll position `y` and the largest position `max`. |
-| `fingerprint` | A hash of the URL, the form values, and the controls. Actions check it. |
+| `fingerprint` | A hash of the URL, the form values, and the controls, without the hints (`nth`, `of`, `testId`, `id`, `href`, `inputType`). Actions check it. |
+| `settled` | Only `false`, when the page did not become quiet in 5 s, for example on a page that polls or has a clock. The snapshot can be incomplete. |
 
 Rules for elements:
 
 - When a dialog is open, the snapshot lists only the controls inside the top dialog.
 - An element that another element covers (a toast, a sticky header, an overlay) is not in `elements`. The `covered` field says what covers it. An empty `elements` list with `covered` means that a layer covers the page: read `covered.by.text`, then close the layer (often `press Escape`) or fix its cause.
 - Elements below the fold are in the snapshot. You do not need to scroll to act on them.
+- A hint is not a handle. No command takes `testId`, `id`, or `nth`: act by `index`.
+- A visible file input has `operations: ["UPLOAD"]`. When the input is hidden, its visible label has it. The `value` has the names of the chosen files.
+- A control that only opacity 0 hides (its own or a parent's, with `pointer-events` not `none`) has `operations: ["HOVER"]`. Run `hover`, then act on the same index.
 - An index stays the same for the same element until the page reloads. A new element gets a new index. After a navigation, take a new snapshot before you use an index.
 
 ## Action results
@@ -131,7 +147,7 @@ An action waits until the page settles and returns a short summary, not the full
 }
 ```
 
-- `target.after` is the target's state after the action: `checked`, `selected`, `expanded`, `pressed`, and `value` (not after `type`). For example, a switch that the click turned off has `"after": { "checked": false }`. It is `null` when the target is no longer on the page. Read it: a toggle often changes no page text.
+- `target.after` is the target's state after the action: `checked`, `selected`, `expanded`, `pressed`, and `value` (not after `type`). For example, a switch that the click turned off has `"after": { "checked": false }`. It is `null` when the target is no longer on the page, or when the action loaded a new document. Read it: a toggle often changes no page text.
 - `pageChanged` is `true` when the fingerprint, the number of elements, or the text changed.
 - `covered` is present when a layer covers controls, as in a snapshot.
 - `changes` lists up to 8 text lines that the action removed and added. It is absent when no text changed. This is the fastest way to see what an action did.
@@ -141,24 +157,94 @@ An action waits until the page settles and returns a short summary, not the full
 - `console` counts the errors and warnings that the action caused and shows up to 3 errors. An uncaught exception has the level `pageerror`.
 - `type` adds `typed: { characters, env? }`. It never shows the typed text.
 
-`open` returns the same `network` and `console` summary. `click`, `type`, `select`, `press`, `scroll`, and `open` each start a new "last action" for `network --last-action` and `console --last-action`.
+These fields are present only when the action caused them:
+
+```json
+{
+  "dialogs": [{ "type": "confirm", "message": "Delete the order?", "response": "dismissed" }],
+  "popups": [{ "url": "http://localhost:5173/help" }],
+  "downloads": [{ "name": "report.csv", "path": "/var/folders/.../3f2a", "bytes": 1204 }],
+  "fileChooser": { "multiple": false },
+  "settled": false
+}
+```
+
+- `fileChooser: { "multiple": false }` means that the action opened a file chooser, and no file was set. A native file window does not open. Run `upload` with the same element.
+- `dialogs` lists each `alert`, `confirm`, `prompt`, and `beforeunload` dialog. The driver dismisses it (Cancel), so a `confirm` answers no. With `--accept-dialogs`, it accepts it (OK), and a `prompt` gets its default text. A `beforeunload` dialog is always accepted.
+- `popups` lists each new tab or window. The driver stays on its page: run `open <url>` to look at the popup's page. `blocked: true` means that `allowHosts` blocked the URL, and no request reached that host. `pending: true` means that the popup's page did not load before the settle limit. The driver closes each popup that has no `window.opener`. A popup with an opener stays open, so that the app can write to it or get its message.
+- `downloads` lists each file. `path` is a temporary file that the driver removes when it stops: copy it if you need it. A file that did not complete in 2 s has `pending: true`. A failed download has `failure`.
+- `settled: false` means that the page did not become quiet in 5 s. Run `wait` for the result that you expect.
+
+`open` returns the same summary, with these fields. `click`, `hover`, `type`, `select`, `upload`, `press`, `scroll`, and `open` each start a new "last action" for `network --last-action` and `console --last-action`.
 
 ## Guards
 
-Before `click`, `type`, or `select`, the driver checks these guards. If a guard fails, the driver sends no input and returns `error.code: "refused"` with a `reason`.
+Before `click`, `hover`, `type`, `select`, or `upload`, the driver checks these guards. If a guard fails, the driver sends no input and returns `error.code: "refused"` with a `reason`.
 
 | `reason` | Cause | What to do |
 | --- | --- | --- |
 | `stale` | The page changed after your last snapshot or action. | Run `snapshot`, then use the new indices. |
 | `missing` | The element is no longer on the page. | Run `snapshot`. |
-| `hidden` | The element is hidden, for example in a closed menu or tab. | Open the menu or tab, then run `snapshot`. |
+| `hidden` | The element is hidden, for example in a closed menu or tab, or it shows only on hover. | For `["HOVER"]`, run `hover`. Else open the menu or tab, then run `snapshot`. |
 | `disabled` | The element is disabled. | Fill the required fields first, or run `wait-settle`. |
-| `covered` | Another element covers the target's center. | Close the dialog or toast, or run `wait-settle`, then `snapshot`. |
+| `covered` | Another element covers the target's center. | Close the dialog. For a toast, run `wait no-text "<toast text>"`. Then run `snapshot`. |
 | `not_editable` | `type` on an element that is not a textbox, searchbox, spinbutton, or editable combobox. | Use `click` for a checkbox, radio, or switch. |
 | `option` | `select` with a value that is not an enabled option. | Use a `value` from `options` in the snapshot. |
 | `host` | A link goes to a host that is not in `allowHosts`. | Restart the driver with `--allow-host <host>` if the host is part of the app. |
 
-The driver also blocks each main-frame navigation to a host outside `allowHosts`, for example a form post or a script redirect.
+The driver also blocks each top-level navigation to a host outside `allowHosts`, in the page and in its popups, for example a form post, a script redirect, or a new tab. An iframe can load another host.
+
+## Hover
+
+```sh
+qavo browser hover 12
+qavo browser click 12
+```
+
+`hover` moves the mouse to the center of the element, with the same guards and the same result as `click`. The mouse stays there until the next action moves it, so a control that the hover showed stays visible. A control with opacity 0 is not in `covered`, and `wait element` does not match it. For `wait gone`, it counts as gone.
+
+## Upload
+
+```sh
+qavo browser start http://localhost:5173 --upload-dir ./qa/files
+qavo browser upload 5 qa/files/invoice.pdf
+qavo browser upload 5 qa/files/a.png qa/files/b.png
+```
+
+`upload` clicks the element with the same guards as `click`, then answers the file chooser that opens. The element can be a file input, its label, or a button that opens the chooser.
+
+- Each path resolves against your current directory. The real file, after `..` and symlinks, must be in the `--upload-dir` folder. A symlink uploads under the name of its target.
+- The driver checks all files before it sends any input, also with `--dry-run`.
+- The result adds `"uploaded": [{ "name": "invoice.pdf", "bytes": 48213 }]`. It never shows the content.
+- After `no_file_chooser` or `too_many_files`, the click did happen and no file is set.
+
+## Wait
+
+`wait` polls the page until a condition is true. It continues through a navigation.
+
+```sh
+qavo browser wait text "Order saved"
+qavo browser wait no-text "Saving" --timeout 30000
+qavo browser wait element button "Save"
+qavo browser wait gone button "Cancel"
+```
+
+| Condition | True when |
+| --- | --- |
+| `text <text>` | The visible text of the full page contains `text`. The snapshot's 6000 character limit does not apply. |
+| `no-text <text>` | The visible text does not contain it. |
+| `element <role> <name>` | A control with this exact role and name is visible, enabled, and not covered. The 250 element limit does not apply. |
+| `gone <role> <name>` | A snapshot would not list this control, also not as covered. A `["HOVER"]` element counts as gone. A hidden or disabled control counts as gone, and so does a control behind an open dialog. |
+
+The text match is case-sensitive, and each run of whitespace counts as one space. Text that inline elements split, such as a bold part of a word, matches. `--timeout <ms>` is 10000 by default, and 60000 at most.
+
+`no-text` and `gone` are also true before a text or a control first appears. To wait for slow work, wait for its result with `text` or `element`.
+
+After the condition is true, `wait` waits until the page settles, and returns:
+
+```json
+{ "ok": true, "url": "http://localhost:5173/orders", "title": "Orders", "fingerprint": "669364f5", "elements": 12, "settled": true, "waitedMs": 840 }
+```
 
 ## Error codes
 
@@ -172,9 +258,14 @@ The driver also blocks each main-frame navigation to a host outside `allowHosts`
 | `navigation_failed` | `open` could not load the URL. | Check that the app still runs. |
 | `host_not_allowed` | `open` to a host outside `allowHosts`. | Restart with `--allow-host <host>`. |
 | `bad_url` | `open` got a value that is not a URL or a path. | Pass an absolute URL or a path such as `/settings`. |
+| `no_upload_dir` | `upload`, and the driver has no `--upload-dir`. | Run `stop`, then `start <url> --upload-dir <dir>`. |
+| `bad_file` | A path for `upload` is missing, is not a file, or is outside the upload folder. | Put the file in the folder, or restart with another `--upload-dir`. |
+| `no_file_chooser` | The click of `upload` opened no file chooser in 2 s. The click happened. | Run `snapshot`, then upload to the control that opens the chooser. |
+| `too_many_files` | Several files for a chooser that takes one. The click happened, and no file is set. | Run `upload` with one file. |
 | `secret_literal` | `type` with literal text into a password field. | Put the value in an environment variable, then use `--env NAME`. |
 | `missing_env` | `--env NAME`, and `NAME` is not set. | Set it in the shell or in `.env` in the current directory. |
 | `no_storage_state` | The `--storage-state` file does not exist. | Ask a human to run `qavo login <url>`. |
+| `wait_timeout` | The `wait` condition was not true before `--timeout`. | Run `snapshot` to see what the page shows. Pass a larger `--timeout` if the app is slow. |
 | `bad_key` | `press` got an unknown key name. | Use a Playwright key name, for example `Enter` or `ArrowDown`. |
 | `bad_path` | `screenshot` got a path that the driver cannot use. | Pass an absolute path, or no path. |
 | `bad_name` | `--name` has characters other than letters, digits, `-`, or `_`, or is longer than 40. | Use a short plain name. |
@@ -267,7 +358,9 @@ qavo browser eval --file /tmp/read-cart.js
 ## Credentials
 
 - A password field accepts text only from `--env NAME`. The value comes from the shell environment or from `.env` in the current directory. The value never passes through the agent's context.
-- No output shows a typed value, a password value, or an `--env` value. Each value typed with `--env` is replaced by `***` in `network`, `console`, and `eval` output, also in its URL-encoded form.
+- No output shows a password value or an `--env` value. Each value typed with `--env` is replaced by `***` in each reply: snapshots, action results, `network`, `console`, `eval`, and errors, also in its URL-encoded form. This is a text match: a short or common value is also replaced where it is part of a URL, a name, or an option value.
+- An action result never repeats the typed text. A later snapshot shows the value of a field that you filled with a literal text.
+- A screenshot shows the page as it is.
 - `network` never shows headers. Request and response bodies can still hold customer data or tokens that the app puts in a body. Treat the output as private.
 - `qavo login <url>` opens a browser for a human to log in, then saves the session. It needs a human at the terminal, so an agent cannot run it. The session file has cookies and tokens. Do not read it, print it, or commit it.
 
@@ -275,9 +368,16 @@ qavo browser eval --file /tmp/read-cart.js
 
 These are not supported now:
 
-- File uploads, drag and drop, and hover.
+- Drag and drop, also of files onto a drop zone that has no click.
+- A control that hover shows with `display: none` or `visibility: hidden`, for example a CSS menu. It is not in the snapshot before the hover, so `hover` cannot find it. A listed parent element can still be hovered.
+- A reveal on hover that starts more than 250 ms later. Run `wait element` after `hover`.
+- A transparent file input (`opacity: 0`) with no visible label, for example one that lies over a drop zone. It is not listed.
+- `upload` of a folder.
 - Content inside iframes.
-- A second tab or popup window. A link that opens a new tab does not move the driver.
-- Browser dialogs (`alert`, `confirm`). Playwright dismisses them.
+- Acting on a popup. The result reports its URL, and the driver stays on its page. Its requests and console messages are not recorded.
+- Typing text into a `prompt` dialog.
+- A dialog, popup, or download that starts between two commands. No result reports it.
+- A redirect from the server to a host outside `allowHosts`. The block applies to the first URL of a navigation.
+- Text and controls inside a shadow root. `wait` does not see them.
 - Clicking at a screen position (`click-xy`), and acting through a CSS selector. This is on purpose: each action goes through a snapshot index and the guards. `eval` can read the page, but it is not an action.
 - Performance traces and metrics.

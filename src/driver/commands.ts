@@ -1,9 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { loadConfig, storageStatePath } from "../config.ts";
 import { call, doctor, OPTIONS_ENV, START_ERROR, startDriver, stopDriver } from "./client.ts";
-import { DriverError, DriverOptions, driverPaths, type DriverPaths, type RequestInput } from "./protocol.ts";
+import { DriverError, DriverOptions, driverPaths, MAX_TIMEOUT_MS, type DriverPaths, type RequestInput } from "./protocol.ts";
 
 type Args = { positionals: string[]; values: Record<string, string | boolean | string[] | undefined>; paths: DriverPaths };
 
@@ -23,6 +23,8 @@ fingerprint of your last snapshot (or --fp), and the element is connected, visib
 A refused action does nothing and returns { ok: false, error: { code: "refused", reason, hint } }.
 --dry-run runs the guards and names the target, with no input.
 The result has the new url, title, fingerprint, pageChanged, and the page text lines that changed.`;
+const EFFECT_DETAILS = `The result also has "dialogs", "popups", and "downloads" when the action caused them. A dialog is dismissed,
+unless you pass --accept-dialogs. A beforeunload dialog is always accepted. The driver stays on its page when a popup opens.`;
 
 const ask = (paths: DriverPaths, request: RequestInput) => call(paths, request).then((reply) => {
   if (!reply.ok) throw new DriverError(reply.error.code, reply.error.message, reply.error.hint, reply.error);
@@ -45,8 +47,14 @@ function parseCount(value: string | boolean | string[] | undefined, flag: string
   return count;
 }
 
+function parseTimeout(value: string | boolean | string[] | undefined) {
+  const timeout = parseCount(value, "--timeout", 1);
+  if (timeout !== undefined && timeout > MAX_TIMEOUT_MS) throw new DriverError("usage", `--timeout must be ${MAX_TIMEOUT_MS} or less.`, "Example: `--timeout 30000`.");
+  return timeout;
+}
+
 const SINCE_OPTIONS: ParseArgsOptionsConfig = { "last-action": { type: "boolean" }, since: { type: "string" }, limit: { type: "string" } };
-const SINCE_DETAILS = `--last-action lists only what happened since the start of the last action (click, type, select, press, scroll, open).
+const SINCE_DETAILS = `--last-action lists only what happened since the start of the last action (click, hover, type, select, upload, press, scroll, open).
 --since <cursor> lists only what happened after a cursor. Each list returns its "cursor"; pass it next time to see only new entries.
 --limit <n> keeps the last n entries (default 50). The driver keeps the last 500 requests and 500 messages.`;
 
@@ -62,22 +70,67 @@ const target = (args: Args) => ({
   dryRun: args.values["dry-run"] === true,
 });
 
+function parsePermissions(values: Args["values"]) {
+  const names = (values.permission as string[] | undefined) ?? [];
+  const position = typeof values.geolocation === "string" ? values.geolocation : undefined;
+  const permissions = DriverOptions.shape.permissions.safeParse([...new Set([...names, ...(position ? ["geolocation"] : [])])]);
+  if (!permissions.success) {
+    throw new DriverError("usage", `--permission takes geolocation, clipboard-read, or clipboard-write, not "${names.join(", ")}".`, "Example: `--permission clipboard-read`.");
+  }
+  if (position === undefined) {
+    if (names.includes("geolocation")) {
+      throw new DriverError("usage", "--permission geolocation needs a position. Without one, Chromium only times out.", "Use `--geolocation=<lat>,<lon>`, which also grants the permission.");
+    }
+    return { permissions: permissions.data };
+  }
+  const [latitude, longitude] = position.split(",").map((part) => (part.trim() ? Number(part) : NaN));
+  const geolocation = DriverOptions.shape.geolocation.safeParse({ latitude, longitude });
+  if (position.split(",").length !== 2 || !geolocation.success) {
+    throw new DriverError("usage", `"${position}" is not a position.`, "Pass `--geolocation=<lat>,<lon>`, latitude -90 to 90 and longitude -180 to 180, for example `--geolocation=-33.87,151.21`.");
+  }
+  return { permissions: permissions.data, geolocation: geolocation.data };
+}
+
+function parseViewport(value: string) {
+  const match = /^(\d+)x(\d+)$/.exec(value);
+  const viewport = DriverOptions.shape.viewport.safeParse({ width: Number(match?.[1]), height: Number(match?.[2]) });
+  if (!viewport.success) throw new DriverError("usage", `"${value}" is not a viewport size.`, "Pass `--viewport <width>x<height>`, each from 200 to 4000, for example `--viewport 390x844`.");
+  return viewport.data;
+}
+
+async function parseUploadDir(value: string | undefined) {
+  if (value === undefined) return undefined;
+  const dir = resolve(value);
+  if (!(await stat(dir).catch(() => null))?.isDirectory()) {
+    throw new DriverError("usage", `--upload-dir ${dir} is not a folder.`, "Pass a folder that holds only the files to upload.");
+  }
+  return dir;
+}
+
 const COMMANDS: Record<string, Command> = {
   start: {
-    usage: "start [url] [--headed] [--allow-host <host>]... [--storage-state <file>] [--config <file>] [--idle-minutes <n>]",
+    usage: "start [url] [--headed] [--allow-host <host>]... [--storage-state <file>] [--config <file>] [--idle-minutes <n>] [--viewport <w>x<h>] [--upload-dir <dir>] [--permission <name>]... [--geolocation=<lat>,<lon>]",
     summary: "Start a driver: a browser that stays open between commands.",
     details: `Opens [url] in a new browser and waits until the driver answers. [url] can be a path such as /settings
 when qavo.config.ts (found from the current directory) has a url. Without [url], uses the config url.
 allowHosts come from the config, else the host of [url]; --allow-host adds more. Navigation to other hosts is blocked.
 --storage-state loads a session saved by \`qavo login\` (config storageState also works).
-The driver stops after --idle-minutes with no command (default 30).`,
-    examples: ["qavo browser start http://localhost:5173", "qavo browser start /work-orders --storage-state ~/.qavo/sessions/localhost%3A5173.json", "qavo browser start http://localhost:5173 --name review-42 --headed"],
+The driver stops after --idle-minutes with no command (default 30).
+--viewport sets the page size (default 1280x800). --upload-dir is the only folder that \`upload\` reads files from.
+--permission grants geolocation, clipboard-read, or clipboard-write to the origin of [url]. Without it, the app gets "denied".
+--geolocation=<lat>,<lon> sets the position and grants geolocation. Use the = form, so that a minus sign works.
+With --headed, the clipboard can be the real system clipboard.`,
+    examples: ["qavo browser start http://localhost:5173", "qavo browser start /work-orders --storage-state ~/.qavo/sessions/localhost%3A5173.json", "qavo browser start http://localhost:5173 --name review-42 --headed", "qavo browser start http://localhost:5173 --viewport 390x844 --upload-dir ./qa/files", "qavo browser start http://localhost:5173 --geolocation=40.71,-74.01 --permission clipboard-read"],
     options: {
       headed: { type: "boolean" },
       "allow-host": { type: "string", multiple: true },
       "storage-state": { type: "string" },
       config: { type: "string" },
       "idle-minutes": { type: "string" },
+      viewport: { type: "string" },
+      "upload-dir": { type: "string" },
+      permission: { type: "string", multiple: true },
+      geolocation: { type: "string" },
     },
     positionals: [0, 1],
     async run({ positionals, values, paths }) {
@@ -95,7 +148,12 @@ The driver stops after --idle-minutes with no command (default 30).`,
         throw new DriverError("no_storage_state", (error as Error).message, "Run `qavo login <url>` to save a session, or leave out --storage-state.");
       }
       const allowHosts = [...new Set([...(config.allowHosts ?? [new URL(url).host]), ...((values["allow-host"] as string[] | undefined) ?? [])])];
-      const options = DriverOptions.parse({ url, headed: values.headed === true, storageState, allowHosts, idleMinutes });
+      const options = DriverOptions.parse({
+        url, headed: values.headed === true, storageState, allowHosts, idleMinutes,
+        viewport: parseViewport((values.viewport as string | undefined) ?? "1280x800"),
+        uploadDir: await parseUploadDir(values["upload-dir"] as string | undefined),
+        ...parsePermissions(values),
+      });
       const { ok: _ok, ...status } = await startDriver(paths, options);
       return status;
     },
@@ -139,19 +197,22 @@ The driver stops after --idle-minutes with no command (default 30).`,
     details: `Waits until no fetch or XHR is open and the page has not changed for 250 ms (5 s at most).
 Each element has an index, role, name, value, state (checked, selected, expanded, pressed), context, and the
 operations it allows (CLICK, TYPE_TEXT, SELECT with options). Password values are never included.
+["UPLOAD"] is a file input (or its label): use \`upload\`. ["HOVER"] is a control with opacity 0: use \`hover\`, then act.
+Hints: nth and of (only for elements with the same role, name, and context), testId, id, href, inputType.
 Actions use these indices. An index stays the same for the same element until the page reloads.`,
     examples: ["qavo browser snapshot"],
     positionals: [0, 0],
     run: ({ paths }) => ask(paths, { command: "snapshot" }),
   },
   click: {
-    usage: "click <index> [--fp <fingerprint>] [--dry-run]",
+    usage: "click <index> [--fp <fingerprint>] [--dry-run] [--accept-dialogs]",
     summary: "Click an element by snapshot index.",
-    details: TARGET_DETAILS,
-    examples: ["qavo browser click 7", "qavo browser click 7 --dry-run"],
-    options: TARGET_OPTIONS,
+    details: `${TARGET_DETAILS}\n${EFFECT_DETAILS}
+"fileChooser" means that the click opened a file chooser, and no file was set. Use \`upload\` with the same element.`,
+    examples: ["qavo browser click 7", "qavo browser click 7 --dry-run", "qavo browser click 7 --accept-dialogs   # press OK on a confirm()"],
+    options: { ...TARGET_OPTIONS, "accept-dialogs": { type: "boolean" } },
     positionals: [1, 1],
-    run: (args) => ask(args.paths, { command: "click", ...target(args) }),
+    run: (args) => ask(args.paths, { command: "click", ...target(args), acceptDialogs: args.values["accept-dialogs"] === true }),
   },
   type: {
     usage: "type <index> <text> | type <index> --env <NAME>   [--fp <fingerprint>] [--dry-run]",
@@ -185,13 +246,37 @@ variable (from the shell or .env), so that the secret never passes through your 
     positionals: [2, 2],
     run: (args) => ask(args.paths, { command: "select", ...target(args), value: args.positionals[1]! }),
   },
-  press: {
-    usage: "press <key>",
-    summary: "Press a key or chord on the focused element, then wait until the page settles.",
-    details: "Uses Playwright key names. ControlOrMeta is Meta on macOS and Control elsewhere.",
-    examples: ["qavo browser press Enter", "qavo browser press Escape", "qavo browser press ControlOrMeta+KeyK"],
+  hover: {
+    usage: "hover <index> [--fp <fingerprint>] [--dry-run]",
+    summary: "Move the mouse over an element, for example to show controls that appear on hover.",
+    details: `${TARGET_DETAILS}
+An element with operations ["HOVER"] is hidden by opacity 0. After the hover, it has its normal operations and the same index.
+The mouse stays there until the next action moves it. A control that hover shows with display:none cannot be reached.`,
+    examples: ["qavo browser hover 12"],
+    options: TARGET_OPTIONS,
     positionals: [1, 1],
-    run: ({ positionals, paths }) => ask(paths, { command: "press", key: positionals[0]! }),
+    run: (args) => ask(args.paths, { command: "hover", ...target(args) }),
+  },
+  upload: {
+    usage: "upload <index> <path>... [--fp <fingerprint>] [--dry-run]",
+    summary: "Choose files: click the element, then answer the file chooser that opens.",
+    details: `${TARGET_DETAILS}
+The element is a file input, its label (operations ["UPLOAD"]), or any CLICK element that opens a file chooser.
+Each file must be in the folder of \`start --upload-dir\`. The result has "uploaded" with each name and size, never the content.
+The click happens also when the result is no_file_chooser or too_many_files.`,
+    examples: ["qavo browser upload 5 qa/files/invoice.pdf", "qavo browser upload 5 photo-1.png photo-2.png"],
+    options: TARGET_OPTIONS,
+    positionals: [2, Infinity],
+    run: (args) => ask(args.paths, { command: "upload", ...target(args), paths: args.positionals.slice(1).map((path) => resolve(path)) }),
+  },
+  press: {
+    usage: "press <key> [--accept-dialogs]",
+    summary: "Press a key or chord on the focused element, then wait until the page settles.",
+    details: `Uses Playwright key names. ControlOrMeta is Meta on macOS and Control elsewhere.\n${EFFECT_DETAILS}`,
+    examples: ["qavo browser press Enter", "qavo browser press Escape", "qavo browser press ControlOrMeta+KeyK"],
+    options: { "accept-dialogs": { type: "boolean" } },
+    positionals: [1, 1],
+    run: ({ positionals, values, paths }) => ask(paths, { command: "press", key: positionals[0]!, acceptDialogs: values["accept-dialogs"] === true }),
   },
   scroll: {
     usage: "scroll <up|down>",
@@ -206,12 +291,41 @@ variable (from the shell or .env), so that the secret never passes through your 
     },
   },
   "wait-settle": {
-    usage: "wait-settle",
+    usage: "wait-settle [--timeout <ms>]",
     summary: "Wait until no fetch or XHR is open and the page stops changing (5 s at most).",
-    details: "Use it instead of a fixed sleep after an action that starts slow work. Returns a short summary, not the full snapshot.",
-    examples: ["qavo browser wait-settle"],
+    details: `Use it instead of a fixed sleep after an action that starts slow work. Returns a short summary, not the full snapshot.
+"settled" is false when the page did not become quiet in time. --timeout changes the limit (1 to 60000 ms).`,
+    examples: ["qavo browser wait-settle", "qavo browser wait-settle --timeout 20000"],
+    options: { timeout: { type: "string" } },
     positionals: [0, 0],
-    run: ({ paths }) => ask(paths, { command: "wait-settle" }),
+    run: ({ values, paths }) => {
+      const timeout = parseTimeout(values.timeout);
+      return ask(paths, { command: "wait-settle", ...(timeout !== undefined && { timeout }) });
+    },
+  },
+  wait: {
+    usage: "wait text|no-text <text> | wait element|gone <role> <name>   [--timeout <ms>]",
+    summary: "Wait until a text or an element appears or goes away.",
+    details: `text and no-text look for a part of the visible text of the full page. The match is case-sensitive, and each run of
+whitespace counts as one space. element and gone take the exact role and name from a snapshot. element needs a
+control that a snapshot lists. gone needs no such control, listed or covered.
+The default --timeout is 10000 ms (60000 at most). On timeout the error code is wait_timeout.`,
+    examples: ["qavo browser wait text \"Order saved\"", "qavo browser wait no-text \"Saving\" --timeout 30000", "qavo browser wait element button \"Save\"", "qavo browser wait gone button \"Cancel\""],
+    options: { timeout: { type: "string" } },
+    positionals: [2, 3],
+    run({ positionals, values, paths }) {
+      const [kind, first, second] = positionals;
+      const timeout = parseTimeout(values.timeout);
+      const usage = new DriverError("usage", "Pass `text <text>`, `no-text <text>`, `element <role> <name>`, or `gone <role> <name>`.",
+        "Example: `qavo browser wait text \"Order saved\"`. Quote a text or a name that has spaces.");
+      if ((kind === "text" || kind === "no-text") && second === undefined && first!.trim()) {
+        return ask(paths, { command: "wait", until: { kind, value: first! }, ...(timeout !== undefined && { timeout }) });
+      }
+      if ((kind === "element" || kind === "gone") && second !== undefined) {
+        return ask(paths, { command: "wait", until: { kind, role: first!, value: second }, ...(timeout !== undefined && { timeout }) });
+      }
+      throw usage;
+    },
   },
   screenshot: {
     usage: "screenshot [path] [--full-page]",

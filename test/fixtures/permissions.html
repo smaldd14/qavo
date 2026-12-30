@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Permissions</title></head>
+<body>
+  <h1>Permissions</h1>
+  <button type="button" id="locate">Locate</button>
+  <button type="button" id="copy">Copy</button>
+  <button type="button" id="paste">Paste</button>
+  <p id="result">Nothing yet</p>
+  <script>
+    locate.onclick = () => navigator.geolocation.getCurrentPosition(
+      ({ coords }) => (result.textContent = `At ${coords.latitude}, ${coords.longitude}`),
+      (error) => (result.textContent = error.code === error.PERMISSION_DENIED ? "Location denied" : "Location failed"),
+    );
+    copy.onclick = () => navigator.clipboard.writeText("qavo-probe").then(() => (result.textContent = "Copied"), () => (result.textContent = "Copy denied"));
+    paste.onclick = () => navigator.clipboard.readText().then((text) => (result.textContent = `Pasted ${text}`), () => (result.textContent = "Paste denied"));
+  </script>
+</body>
+</html>

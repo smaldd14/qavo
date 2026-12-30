@@ -1,8 +1,8 @@
 import type { Page } from "playwright-core";
-import { PAGE_SCRIPT, currentFingerprint } from "./snapshot.ts";
+import { PAGE_SCRIPT, currentFingerprint, frameOf } from "./snapshot.ts";
 
 export type Action =
-  | { operation: "CLICK"; index: number }
+  | { operation: "CLICK" | "HOVER" | "UPLOAD"; index: number }
   | { operation: "TYPE_TEXT"; index: number; text: string }
   | { operation: "SELECT"; index: number; value: string }
   | { operation: "SCROLL_DOWN" }
@@ -49,7 +49,9 @@ export async function act(page: Page, action: Action, guard: { fingerprint: stri
   }
 
   const prepared = await checkGuards(page, action, guard);
-  if (action.operation === "SELECT" || (action.operation === "TYPE_TEXT" && prepared.setValue)) {
+  if (action.operation === "HOVER") {
+    await page.mouse.move(prepared.x, prepared.y);
+  } else if (action.operation === "SELECT" || (action.operation === "TYPE_TEXT" && prepared.setValue)) {
     const value = action.operation === "SELECT" ? action.value : action.text;
     await callPage(page, `setValue(${action.index}, ${JSON.stringify(value)})`);
   } else {
@@ -83,12 +85,15 @@ export async function checkGuards(page: Page, action: TargetAction, guard: { fin
   return prepared;
 }
 
-/** Aborts main-frame navigations to hosts that are not in allowHosts, for example a form post or a script redirect. */
+/**
+ * Aborts top-level navigations to hosts that are not in allowHosts, in each page of the context: for example a
+ * form post, a script redirect, or a popup. Iframes can go to other hosts.
+ */
 export async function blockOtherHosts(page: Page, allowHosts: string[]) {
-  await page.route("**/*", (route) => {
+  await page.context().route("**/*", (route) => {
     const request = route.request();
     const leavesAllowedHosts =
-      request.isNavigationRequest() && request.frame() === page.mainFrame() && !isAllowedUrl(request.url(), allowHosts);
+      request.isNavigationRequest() && !frameOf(request)?.parentFrame() && !isAllowedUrl(request.url(), allowHosts);
     return leavesAllowedHosts ? route.abort("blockedbyclient") : route.continue();
   });
 }

@@ -71,7 +71,7 @@ qavo browser snapshot
  "omitted":0,"scroll":{"y":0,"max":0},"fingerprint":"e396c9bf"}
 ```
 
-Act on an element by its `index`. The result shows which lines of page text changed:
+Act on an element by its `index`, with `click`, `type`, `select`, `hover`, `upload`, or `press`. The result shows which lines of page text changed:
 
 ```sh
 qavo browser type 2 "125.50"

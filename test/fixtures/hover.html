@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Hover</title>
+<style>
+  div.zone { width: 240px; padding: 16px; margin: 8px; background: #eee }
+  .reveal { opacity: 0; transition: opacity 300ms }
+  .zone:hover .reveal { opacity: 1 }
+  .menu { display: none }
+  .zone:hover .menu { display: block }
+  .veil { position: relative } .veil::after { content: ""; position: absolute; inset: 0; background: #ccc }
+</style></head>
+<body>
+  <h1>Hover</h1>
+  <div class="zone">AB <button type="button" class="reveal" onclick="result.textContent = 'Photo changed'">Change photo</button></div>
+  <div class="zone">Invoice 7 <span class="reveal"><button type="button" onclick="result.textContent = 'Archived'">Archive</button></span></div>
+  <div class="zone">CD <label class="reveal" for="avatar">New avatar</label><input type="file" id="avatar" hidden></div>
+  <div class="zone">Display only <span class="menu"><button type="button">From a menu</button></span></div>
+  <button type="button" style="opacity: 0; pointer-events: none">No pointer</button>
+  <button type="button" style="display: none">Not displayed</button>
+  <button type="button" style="visibility: hidden; opacity: 0">Invisible</button>
+  <div aria-hidden="true" style="opacity: 0"><button type="button">Aria hidden</button></div>
+  <div inert style="opacity: 0"><button type="button">Inert</button></div>
+  <div class="zone veil"><button type="button" class="reveal">Under a veil</button></div>
+  <p id="result">Nothing yet</p>
+</body>
+</html>
