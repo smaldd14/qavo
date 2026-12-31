@@ -32,10 +32,12 @@ Use a `--name` for your task (for example the branch name) so that you do not ta
 1. **Plan the check.** Before you start, write down what the user would do and what the page must show when the change works. Check the result that the change is about, not only that no error appeared.
 2. **Start** the driver on the page that the change touches.
 3. **Snapshot.** Read `text` and `elements`. Pick the element by `role`, `name`, and `context`. Never guess an index; take it from the latest snapshot.
-4. **Act** with `click`, `type`, `select`, or `press`. Read the result:
+4. **Act** with `click`, `type`, `select`, `hover`, `upload`, or `press`. Read the result:
    - `changes.added` and `changes.removed` show which text lines the action changed. Use them to confirm the effect.
    - `target.after` shows the target's state after the action, for example `checked: false` for a switch. A toggle often changes no text, so read this field.
    - `network.failed` lists requests that failed or returned 400 or more. `console.errors` counts errors and uncaught exceptions. A change is not verified if its action caused either, even when the page looks right.
+   - `dialogs`, `popups`, and `downloads` show only when the action caused them. A dialog is dismissed by default: to confirm a delete, pass `--accept-dialogs` to that `click`. The driver stays on its page when a popup opens: use `open <url>` to look at it.
+   - `settled: false` means that the page was still busy. Use `wait text`, `wait no-text`, `wait element`, or `wait gone` to wait for the result that you expect.
    - `pageChanged: false` means that the action did nothing visible. Check `network` and `console` for the cause, take a snapshot, and think again. Do not repeat the same action more than once.
 5. **Check the data, not only the screen.** When the change saves or loads data, run `qavo browser network --last-action`, then `qavo browser network <id>` on the call. Confirm the method, the URL, the status, and the fields in the request and response bodies.
 6. **Snapshot again** when you need an element that was not in the last snapshot, after a navigation, or after a `refused` error.
@@ -50,11 +52,14 @@ Use a `--name` for your task (for example the branch name) so that you do not ta
 - If an action returns `ok: false`, read `error.hint` and do what it says. For `refused` with `reason: "stale"`, take a new snapshot. Do not retry the old index.
 - Read the state before you toggle: a switch with `checked: true` is already on.
 - Two elements can have the same name (for example "Edit" in each table row). Use `context` to pick the right one.
+- An element with `operations: ["HOVER"]` shows only on hover: run `hover <index>`, then act on the same index.
+- To choose a file, start the driver with `--upload-dir <dir>` (a folder with test files only), then run `upload <index> <path>`. A `fileChooser` field in a `click` result means that no file was set: use `upload`.
+- To test location or clipboard features, start with `--geolocation=<lat>,<lon>` or `--permission clipboard-read`. Start without them to test "denied". Use `--viewport 390x844` to check a phone layout.
 - For a password or other secret, use `type <index> --env NAME`. Never put a secret in a command line. Ask the user for the variable name if you do not know it.
 - If an element that you expect is missing, check `covered` first: a layer such as a dev server error overlay or a modal can cover the page. `covered.by.text` says what it is. Then check `omitted`, try `scroll down` and `snapshot`, and check for a closed menu or tab.
 - A dev server error overlay is a finding: report its text, and look for its cause with `network --failed` and `console --level error`.
 - `network` output has no headers, but bodies can hold customer data. Quote only the fields that you need in your report.
-- `qavo browser` cannot upload files, hover, drag, use iframes, or follow a new tab. If the check needs one of these, tell the user that you could not verify that part.
+- `qavo browser` cannot drag, use iframes, or act on a popup. If the check needs one of these, tell the user that you could not verify that part.
 
 ## Report to the user
 

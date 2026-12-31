@@ -3,11 +3,17 @@ import type { Element, Operation, Snapshot } from "../browser/snapshot.ts";
 import { parseChoice, type ChoiceAnswer, type Jev } from "./answers.ts";
 import { OPERATION_RULES, TARGET_RULES } from "./prompts.ts";
 
+/** The operations that Jev can choose. It does not hover or upload. */
+type JevOperation = Exclude<Operation, "HOVER" | "UPLOAD">;
+
+/** Jev never sees the elements that accept only HOVER or UPLOAD. */
+export const jevElements = (elements: Element[]) => elements.filter((e) => e.operations.some((op) => op !== "HOVER" && op !== "UPLOAD"));
+
 export type Control = "WAIT" | "SCROLL_DOWN" | "SCROLL_UP" | "DONE" | "BLOCKED";
 
 /** One executed action, as Jev sees it in the recent actions. */
 export interface HistoryEntry {
-  operation: Operation | Control;
+  operation: JevOperation | Control;
   element?: string;
   text?: string;
   pageChanged: boolean | null;
@@ -28,9 +34,9 @@ export type Decision = {
   usage: Usage;
   latencyMs: number;
   request: SystemOneRequest;
-} & ({ operation: Operation; target: Target } | { operation: Control });
+} & ({ operation: JevOperation; target: Target } | { operation: Control });
 
-const OPERATION_DESCRIPTIONS: Record<Operation | Control, string> = {
+const OPERATION_DESCRIPTIONS: Record<JevOperation | Control, string> = {
   CLICK: "Click a button, link, tab, checkbox, menu item, or suggestion.",
   TYPE_TEXT: "Enter or replace the text in an editable field. Another step supplies the text.",
   SELECT: "Select an option in a dropdown.",
@@ -44,10 +50,10 @@ const OPERATION_DESCRIPTIONS: Record<Operation | Control, string> = {
 export const HISTORY_LIMIT = 10;
 
 /** Offered target labels for each operation. SELECT targets are `<index>:<option position>`. */
-function targetsFor(elements: Element[]): Partial<Record<Operation, Target[]>> {
-  const targets: Partial<Record<Operation, Target[]>> = {};
+function targetsFor(elements: Element[]): Partial<Record<JevOperation, Target[]>> {
+  const targets: Partial<Record<JevOperation, Target[]>> = {};
   for (const element of elements) {
-    for (const operation of element.operations) {
+    for (const operation of element.operations as JevOperation[]) {
       const list = (targets[operation] ??= []);
       if (operation === "SELECT") {
         element.options?.forEach((option, i) => list.push({ label: `${element.index}:${i + 1}`, element, option }));
@@ -74,9 +80,10 @@ export const describeElement = (e: Element) => ({
 });
 
 export function buildRequest(page: Snapshot, intent: string, history: HistoryEntry[]) {
-  const targets = targetsFor(page.elements);
-  const operations: (Operation | Control)[] = [
-    ...(Object.keys(targets) as Operation[]),
+  const elements = jevElements(page.elements);
+  const targets = targetsFor(elements);
+  const operations: (JevOperation | Control)[] = [
+    ...(Object.keys(targets) as JevOperation[]),
     "WAIT",
     ...(page.scroll.y < page.scroll.max ? (["SCROLL_DOWN"] as const) : []),
     ...(page.scroll.y > 0 ? (["SCROLL_UP"] as const) : []),
@@ -102,7 +109,7 @@ export function buildRequest(page: Snapshot, intent: string, history: HistoryEnt
   }
   const state = {
     page: { url: page.url, title: page.title, text: page.text },
-    elements: page.elements.map((e) => ({
+    elements: elements.map((e) => ({
       ...describeElement(e),
       operations: e.operations,
       ...(e.options && { options: e.options.map((o, i) => `${e.index}:${i + 1} ${o.label}`) }),

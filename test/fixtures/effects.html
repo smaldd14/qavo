@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Effects</title></head>
+<body>
+  <h1>Effects</h1>
+  <!-- First, so that its index also names an element on form.html. -->
+  <a href="/form.html">Go to form</a>
+  <label for="note">Note</label><input id="note">
+  <p id="result"></p>
+  <button type="button" onclick="result.textContent = confirm('Delete the order?') ? 'Order deleted' : 'Order kept'">Delete order</button>
+  <button type="button" onclick="alert(`Saved note: ${note.value}`)">Show note</button>
+  <button type="button" onclick="result.textContent = `Name: ${prompt('New name', 'Draft')}`">Rename</button>
+  <button type="button" aria-pressed="false" onclick="history.pushState({}, '', '?tab=2'); this.setAttribute('aria-pressed', 'true')">Second tab</button>
+  <a href="/child.html" target="_blank">Open help</a>
+  <!-- The click changes the href, so that the link guard cannot see the other host. -->
+  <a href="/child.html" target="_blank" onclick="this.href = other">Open other host</a>
+  <button type="button" onclick="window.open(other)">Script other host</button>
+  <button type="button" onclick="window.child = window.open('/child.html')">Open with opener</button>
+  <button type="button" onclick="window.open('/hang', '_blank', 'noopener')">Open a hung page</button>
+  <a href="/attachment/report.csv">Download report</a>
+  <a href="/slow/attachment/export.csv">Export slowly</a>
+  <a href="/attachment/tab.csv" target="_blank">Download in new tab</a>
+  <button type="button" onclick="window.onbeforeunload = (event) => event.preventDefault()">Guard the page</button>
+  <script>
+    // The same server under another host name, which allowHosts does not have.
+    const other = `http://localhost:${location.port}/child.html`;
+  </script>
+</body>
+</html>

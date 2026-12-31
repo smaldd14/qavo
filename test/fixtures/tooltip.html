@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Tooltip</title></head>
+<body>
+  <!-- Like Radix: the tooltip repeats the link's name, and after the mouse leaves, only a later move closes it. -->
+  <a href="#runs" id="runs">Runs</a>
+  <p><button type="button">Export</button></p>
+  <div id="tooltip"></div>
+  <script>
+    runs.addEventListener("pointerenter", () => { tooltip.textContent = "Runs"; });
+    runs.addEventListener("pointerleave", () => requestAnimationFrame(() => {
+      document.addEventListener("pointermove", () => { tooltip.textContent = ""; }, { once: true });
+    }));
+  </script>
+</body>
+</html>

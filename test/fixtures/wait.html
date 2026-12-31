@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Wait</title>
+<style>.wrap { position: relative; width: 200px } .veil { position: absolute; inset: 0; background: #0008 }</style></head>
+<body>
+  <p>Order   <b>sav</b>ed<br>today</p>
+  <p style="display: none">Secret draft</p>
+  <button type="button" onclick="toast.textContent = 'Link copied'; setTimeout(() => toast.textContent = '', 1500)">Copy link</button>
+  <p id="toast"></p>
+  <div class="wrap"><button type="button">Under the veil</button><div class="veil"></div></div>
+  <button type="button" onclick="setInterval(() => ticker.textContent = Date.now(), 100)">Start ticker</button>
+  <p id="ticker"></p>
+  <div id="items"></div>
+  <p id="filler"></p>
+  <p>End of the long page</p>
+  <script>
+    filler.textContent = "lorem ipsum ".repeat(700);
+    for (let i = 1; i <= 300; i++) items.append(Object.assign(document.createElement("button"), { textContent: `Item ${i}` }));
+  </script>
+</body>
+</html>

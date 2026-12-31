@@ -10,11 +10,11 @@
 
 **Snapshot.** The result of one in-page read: the page URL, title, visible text (capped), the list of elements, and the fingerprint.
 
-**Element.** A visible, enabled control in a snapshot. It has an index, a role, an accessible name, a value, state (`checked`, `selected`, `expanded`), and the operations it allows. The page keeps the live DOM node for each index, so code never builds a selector.
+**Element.** A visible, enabled control in a snapshot. It has an index, a role, an accessible name, a value, state (`checked`, `selected`, `expanded`), and the operations it allows. It can also have hints (`nth`, `of`, `testId`, `id`, `href`, `inputType`) that tell elements apart. Hints are not in the fingerprint, and no action takes one. A control that only opacity 0 hides is also an element, for `HOVER` only. The page keeps the live DOM node for each index, so code never builds a selector.
 
 **Fingerprint.** A string made from the URL, the form values, and the element list. Code compares it before an action. A different fingerprint means the page changed, and the decision is stale.
 
-**Operation.** The kind of action for one decision: `CLICK`, `TYPE_TEXT`, `SELECT`, `WAIT`, `SCROLL_DOWN`, `SCROLL_UP`, `DONE`, or `BLOCKED`.
+**Operation.** The kind of action for one decision: `CLICK`, `TYPE_TEXT`, `SELECT`, `WAIT`, `SCROLL_DOWN`, `SCROLL_UP`, `DONE`, or `BLOCKED`. `UPLOAD` and `HOVER` exist only for `qavo browser`: elements that accept only these never reach Jev.
 
 **Target head.** One Jev choice question for each operation that has candidates (`CLICK_target`, `TYPE_TEXT_target`, `SELECT_target`). All heads run in the same request. Code uses only the head for the chosen operation.
 
@@ -38,7 +38,7 @@
 
 **Scenario authoring.** The `qavo scenario new` command asks for the start URL first, then reads pasted text, a `.txt` file, or a `.docx` file. It shows the drafts and writes ordinary scenario JSON files after confirmation. It does not call a model, run scenarios, or resolve environment references.
 
-**Driver.** A long-lived process that owns one browser page for `qavo browser` commands. A coding agent sends it one command at a time, for example `snapshot`, then `click 7`. The driver holds no model. It records the page's requests, console messages, and uncaught errors, and each action result reports those that the action caused. Each driver has a name and a directory `~/.qavo/drivers/<name>/` with its socket, log, and screenshots.
+**Driver.** A long-lived process that owns one browser page for `qavo browser` commands. A coding agent sends it one command at a time, for example `snapshot`, then `click 7`. The driver holds no model. It records the page's requests, console messages, uncaught errors, dialogs, popups, and downloads, and each action result reports those that the action caused. Each driver has a name and a directory `~/.qavo/drivers/<name>/` with its socket, log, and screenshots.
 
 **Skill.** The `skills/qavo-browser/` folder. It tells a coding agent when and how to use `qavo browser`. `reference.md` in it is the full reference for commands, fields, and error codes.
 

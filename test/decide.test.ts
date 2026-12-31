@@ -61,6 +61,18 @@ describe("buildRequest", () => {
     expect(labelsOf(request, "SELECT_target")).toEqual(["4:1", "4:2"]);
   });
 
+  test("never sees hints, or elements that accept only HOVER or UPLOAD", () => {
+    const extended = {
+      ...page,
+      elements: [
+        ...page.elements.map((e) => ({ ...e, nth: 1, of: 2, testId: "t", id: "i", href: "http://127.0.0.1/", inputType: "email" })),
+        { index: 6, role: "button", name: "Upload photo", operations: ["UPLOAD" as const] },
+        { index: 7, role: "button", name: "Archive", operations: ["HOVER" as const] },
+      ],
+    };
+    expect(JSON.stringify(buildRequest(extended, "x", []).request)).toBe(JSON.stringify(buildRequest(page, "x", []).request));
+  });
+
   test("offers SCROLL_UP only when the page is scrolled", () => {
     const { operations } = buildRequest({ ...page, scroll: { y: 400, max: 400 } }, "x", []);
     expect(operations).toContain("SCROLL_UP");

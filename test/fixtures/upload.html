@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Uploads</title>
+<style>label.button, button { display: inline-block; padding: 8px; border: 1px solid #888 } p { margin: 12px }</style></head>
+<body>
+  <h1>Uploads</h1>
+  <p><label for="invoice">Invoice</label> <input type="file" id="invoice" data-testid="invoice-input"></p>
+  <p><input type="file" id="photo" hidden><label for="photo" class="button">Upload photo</label></p>
+  <p><button type="button" onclick="picker.click()">Attach file</button><input type="file" id="picker" hidden></p>
+  <p><label>Documents <input type="file" multiple></label></p>
+  <p><input type="file" disabled aria-label="Locked"></p>
+  <p><input type="file" id="locked-photo" hidden disabled><label for="locked-photo" class="button">Locked photo</label></p>
+  <p><button type="button">Does nothing</button></p>
+  <p id="result">No file</p>
+  <script>
+    document.addEventListener("change", (event) => {
+      result.textContent = [...event.target.files].map((file) => `Got ${file.name} (${file.size})`).join(", ");
+    });
+  </script>
+</body>
+</html>

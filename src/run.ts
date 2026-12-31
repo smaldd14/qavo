@@ -4,7 +4,7 @@ import type { Page } from "playwright-core";
 import { act, isAllowedUrl, Refused, type Action } from "./browser/act.ts";
 import { settledSnapshot, textChanges, trackRequests, type Snapshot } from "./browser/snapshot.ts";
 import { parseNoul, type Jev } from "./jev/answers.ts";
-import { decide, describeElement, type Decision, type HistoryEntry } from "./jev/decide.ts";
+import { decide, describeElement, jevElements, type Decision, type HistoryEntry } from "./jev/decide.ts";
 import { EXPECT_RULES } from "./jev/prompts.ts";
 import type { RunReport, Status, StepReport, Turn } from "./report.ts";
 import { resolveScenarioData, type Limits, type Scenario, type Step } from "./scenario.ts";
@@ -243,7 +243,7 @@ async function checkExpect(jev: Jev, state: Snapshot, expected: string) {
   const result = await jev.systemOne({
     state: {
       page: { url: state.url, title: state.title, text: state.text },
-      elements: state.elements.map(describeElement),
+      elements: jevElements(state.elements).map(describeElement),
     },
     questions: { expect: noul({ expected, rules: EXPECT_RULES }) },
   });
